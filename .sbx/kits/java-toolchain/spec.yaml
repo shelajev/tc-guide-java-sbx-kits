@@ -1,0 +1,85 @@
+schemaVersion: "1"
+kind: mixin
+name: java-toolchain
+displayName: Java toolchain (SDKMAN + JDK + Maven)
+description: Installs SDKMAN, Temurin JDK 25, and Maven, and puts java and mvn on PATH for sbx exec and agent shell calls.
+
+commands:
+  install:
+    - command: |
+        set -eu
+        apt-get update
+        apt-get install -y zip unzip curl
+      user: "root"
+      description: Install SDKMAN prerequisites
+    - command: |
+        set -eu
+        exec bash <<'BASH'
+        set -eo pipefail
+
+        export SDKMAN_DIR="$HOME/.sdkman"
+
+        if [ ! -s "$SDKMAN_DIR/bin/sdkman-init.sh" ]; then
+          curl -fsSL "https://get.sdkman.io?rcupdate=false" | bash
+        fi
+
+        mkdir -p "$SDKMAN_DIR/etc"
+        {
+          echo "sdkman_auto_answer=true"
+          echo "sdkman_selfupdate_feature=false"
+        } >> "$SDKMAN_DIR/etc/config"
+
+        # shellcheck disable=SC1091
+        . "$SDKMAN_DIR/bin/sdkman-init.sh"
+
+        sdk install java 25.0.3-tem
+        sdk install maven 3.9.16
+
+        java -version
+        mvn -v
+        BASH
+      user: "1000"
+      description: Install SDKMAN, Temurin JDK 25, and Maven
+    - command: |
+        set -eu
+
+        agent_home="$(getent passwd 1000 | cut -d: -f6)"
+        if [ -z "$agent_home" ]; then
+          agent_home="/home/agent"
+        fi
+
+        touch /etc/sandbox-persistent.sh
+        if ! grep -q 'java-toolchain-kit-path' /etc/sandbox-persistent.sh; then
+          cat >> /etc/sandbox-persistent.sh <<EOF
+
+        # java-toolchain-kit-path
+        export SDKMAN_DIR="$agent_home/.sdkman"
+        case ":\$PATH:" in
+          *:"$agent_home/.sdkman/candidates/java/current/bin":*) ;;
+          *) export PATH="$agent_home/.sdkman/candidates/java/current/bin:\$PATH" ;;
+        esac
+        case ":\$PATH:" in
+          *:"$agent_home/.sdkman/candidates/maven/current/bin":*) ;;
+          *) export PATH="$agent_home/.sdkman/candidates/maven/current/bin:\$PATH" ;;
+        esac
+        EOF
+        fi
+        chmod 0644 /etc/sandbox-persistent.sh
+      user: "root"
+      description: Put Java and Maven on PATH for sbx exec and agent Bash tool calls
+network:
+  allowedDomains:
+    # SDKMAN + JDK/Maven distribution
+    - "get.sdkman.io:443"
+    - "api.sdkman.io:443"
+    - "broker.sdkman.io:443"
+    - "github.com:443"
+    - "release-assets.githubusercontent.com:443"
+
+    # Maven Central
+    - "repo.maven.apache.org:443"
+
+    # Testcontainers images from Docker Hub: cp-kafka, mysql, and Ryuk
+    - "auth.docker.io:443"
+    - "registry-1.docker.io:443"
+    - "production.cloudfront.docker.com:443"
