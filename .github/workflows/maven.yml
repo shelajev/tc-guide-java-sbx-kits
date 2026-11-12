@@ -2,8 +2,7 @@ name: Maven Build
 
 on:
   push:
-    branches:
-      - '**'
+    branches: ["**", "!dependabot/**"]
 jobs:
   build:
     name: Build
